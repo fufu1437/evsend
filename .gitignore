@@ -1,0 +1,8 @@
+*
+
+!/.gitignore
+!/README.md
+!/makefile
+
+!/src
+!/src/**
