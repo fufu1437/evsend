@@ -18,23 +18,57 @@
 static inline int test_bit(unsigned int bit, const unsigned long *array) {
 	return !!(array[bit / (sizeof(unsigned long) * CHAR_BIT)] & (1UL << (bit % (sizeof(unsigned long) * CHAR_BIT))));
 }
-ssize_t emit(int ifd, int type, int code, int val);
+static inline ssize_t emit(int ifd, int type, int code, int val) {
+	struct input_event ie;
+	ie.type = type;
+	ie.code = code;
+	ie.value = val;
+	// 时间戳会被内核忽略，但结构体需要赋值
+	ie.time.tv_sec = 0;
+	ie.time.tv_usec = 0;
+
+	return write(ifd, &ie, sizeof(ie));
+}
 
 static int keyboard_fd = -1;   // 全局缓存 fd
 
 // 初始化时调用一次，缓存正确的键盘设备
 int init_keyboard_led();
-int get_capslock_led_fast();
+static inline int get_capslock_led_fast() {
+	if(keyboard_fd < 0) {
+		if(init_keyboard_led() != 0) return -1;
+	}
 
-struct input_event ievent = { 0 };
+	unsigned char led_state[LED_MAX / 8 + 1] = { 0 };
+	if(ioctl(keyboard_fd, EVIOCGLED(sizeof(led_state)), led_state) < 0) {
+		// 如果设备失效，重新初始化
+		close(keyboard_fd);
+		keyboard_fd = -1;
+		return -1;
+	}
+
+	return (led_state[LED_CAPSL / 8] >> (LED_CAPSL % 8)) & 1;
+}
+
+#define Maxn 64
+
+struct input_event ievent[Maxn] = { 0 };
 
 int ret = 0;
 int main(int argc, char **argv) {
-	struct evsend_args arg;
+	struct evsend_args arg = { 0 };
 	argc--; argv++;
 	esd_args_parser(argc, argv, &arg);
 	int evsend = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
 	if(evsend < 0) { ret = errno; goto cleanup; }
+
+	if(arg.help) {
+
+	}
+
+	if(arg.input == NULL) {
+		return 1;
+	}
 
 	int src_event = open(arg.input, O_RDWR);
 	if(src_event < 0) {
@@ -90,41 +124,33 @@ int main(int argc, char **argv) {
 
 	ioctl(evsend, UI_DEV_SETUP, &evsend_device);
 	ioctl(evsend, UI_DEV_CREATE);
+	ioctl(src_event, EVIOCGRAB, 1);
 
-	while(read(src_event, &ievent, sizeof(struct input_event)) > 0) {
+	unsigned int n = 0;
+	struct input_event *end = { 0 };
+	while(1) {
+		if((n = read(src_event, &ievent, sizeof(ievent))) <= 0) {
+			if(errno == EINTR) continue;
+			break;
+		}
+		end = (struct input_event *)((char *)ievent + n);
+		for(struct input_event *ev = ievent; ev < end; ev++) {
+			emit(evsend, ev->type, ev->code, ev->value);
 
-		emit(evsend, ievent.type, ievent.code, ievent.value);
-		emit(evsend, EV_SYN, SYN_REPORT, 0);
-
-		if(ievent.type == EV_KEY && ievent.code == KEY_CAPSLOCK && ievent.value == 1) {
-			int led = get_capslock_led_fast();
-			emit(src_event, EV_LED, LED_CAPSL, led ? 0 : 1);
-			emit(src_event, EV_SYN, SYN_REPORT, 0);
+			if(ev->type == EV_KEY && ev->code == KEY_CAPSLOCK && ev->value == 1) {
+				int led = get_capslock_led_fast();
+				emit(src_event, EV_LED, LED_CAPSL, led ? 0 : 1);
+			}
 		}
 	}
 
 cleanup:
-	ioctl(src_event, EVIOCGRAB, 0);
-
+	if(src_event >= 0) ioctl(src_event, EVIOCGRAB, 0);
 	if(evsend >= 0) close(evsend);
 	if(src_event >= 0) close(src_event);
 
 	return ret;
 }
-
-ssize_t emit(int ifd, int type, int code, int val) {
-	struct input_event ie;
-	ie.type = type;
-	ie.code = code;
-	ie.value = val;
-	// 时间戳会被内核忽略，但结构体需要赋值
-	ie.time.tv_sec = 0;
-	ie.time.tv_usec = 0;
-
-	return write(ifd, &ie, sizeof(ie));
-}
-
-
 
 int init_keyboard_led() {
 	if(keyboard_fd >= 0) return 0;
@@ -155,21 +181,4 @@ int init_keyboard_led() {
 		}
 	}
 	return -1;
-}
-
-// 获取 Caps Lock 状态（极快）
-int get_capslock_led_fast() {
-	if(keyboard_fd < 0) {
-		if(init_keyboard_led() != 0) return -1;
-	}
-
-	unsigned char led_state[LED_MAX / 8 + 1] = { 0 };
-	if(ioctl(keyboard_fd, EVIOCGLED(sizeof(led_state)), led_state) < 0) {
-		// 如果设备失效，重新初始化
-		close(keyboard_fd);
-		keyboard_fd = -1;
-		return -1;
-	}
-
-	return (led_state[LED_CAPSL / 8] >> (LED_CAPSL % 8)) & 1;
 }
