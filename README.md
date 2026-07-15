@@ -12,3 +12,6 @@ evsend -h
 evsend -help
 evsend --help
 ```
+
+`volume.c` 文件由deepseek-pro编写, 仅捕获并转发 `KEY_VOLUMEUP` 和 `KEY_VOLUMEDOWN` 事件
+用来解决 `KEY_VOLUMEUP` 和 `KEY_VOLUMEDOWN` 事件和键盘的其他事件没有被注册到同一设备的情况

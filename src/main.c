@@ -8,7 +8,6 @@
 #include <sys/ioctl.h>
 #include <glob.h>
 
-#include <linux/kd.h>
 #include <linux/input.h>
 #include <linux/uinput.h>
 
@@ -90,7 +89,7 @@ int main(int argc, char **argv) {
 	}
 
 	for(int ev = 0;ev < EV_MAX;ev++) {
-		if(!test_bit(ev, evtype_bits))continue;
+		if(!test_bit(ev, evtype_bits)) continue;
 		ioctl(evsend, UI_SET_EVBIT, ev);
 	}
 
