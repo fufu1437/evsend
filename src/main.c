@@ -63,6 +63,7 @@ int main(int argc, char **argv) {
 
 	if(arg.help) {
 
+		return 0;
 	}
 
 	if(arg.input == NULL) {

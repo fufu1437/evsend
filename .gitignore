@@ -1,5 +1,6 @@
 *
 
+!/autosvc.bash
 !/.gitignore
 !/README.md
 !/makefile
